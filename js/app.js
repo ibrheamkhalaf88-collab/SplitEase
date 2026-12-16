@@ -432,6 +432,111 @@ async function monthSummary(month) {
   return { month, items, spending, goals, budget, spent, saved, income, left: round2(income - spent - saved) };
 }
 
+/* ── Salary periods: from the day the salary came to the day the next one is due ── */
+function addMonthsToDate(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(y, m - 1 + n, 1);
+  const last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+  dt.setDate(Math.min(d, last));
+  return dateKey(dt);
+}
+function daysBetween(a, b) {
+  const [y1, m1, d1] = a.split('-').map(Number);
+  const [y2, m2, d2] = b.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+function isDateKey(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ''); }
+function shortDate(key) {
+  if (!isDateKey(key)) return '';
+  const [, m, d] = key.split('-').map(Number);
+  return `${d} ${MONTH_NAMES[m - 1]}`;
+}
+function budgetPeriod(b) {
+  /* Older budgets only knew their month: they run from the 1st to the 1st. */
+  const start = isDateKey(b.paidOn) ? b.paidOn : `${b.month}-01`;
+  const fallbackEnd = isDateKey(b.paidOn) ? addMonthsToDate(b.paidOn, 1) : `${shiftMonth(b.month, 1)}-01`;
+  const end = isDateKey(b.nextPayday) && b.nextPayday > start ? b.nextPayday : fallbackEnd;
+  return { start, end };
+}
+async function allBudgets() {
+  const list = await db.getAll('budgets');
+  return list
+    .filter(b => isDateKey(b.paidOn) || /^\d{4}-\d{2}$/.test(b.month || ''))
+    .map(b => Object.assign({}, b, budgetPeriod(b)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+function summarizePeriod(b, spending, goals) {
+  const items = spending.filter(i => i.date >= b.start && i.date < b.end);
+  const spent = round2(items.reduce((s, i) => s + i.amount, 0));
+  const saved = round2(goals.reduce((s, g) => s + g.deposits.filter(d => d.date && d.date >= b.start && d.date < b.end).reduce((a, d) => a + (Number(d.amount) || 0), 0), 0));
+  const income = round2(Number(b.income) || 0);
+  const left = round2(income - spent - saved);
+  const t = today();
+  const isCurrent = b.start <= t && t < b.end;
+  const daysLeft = isCurrent ? Math.max(1, daysBetween(t, b.end)) : 0;
+  return { budget: b, items, spent, saved, income, left, isCurrent, daysLeft, perDay: isCurrent && left > 0 ? left / daysLeft : 0 };
+}
+/* The salary that covers today, if any, plus the latest one on record. */
+async function currentPeriod() {
+  const [budgets, spending, goals] = await Promise.all([allBudgets(), mySpending(), savingsGoals()]);
+  const t = today();
+  const cur = budgets.filter(b => b.start <= t && t < b.end).pop() || null;
+  return { sum: cur ? summarizePeriod(cur, spending, goals) : null, last: budgets[budgets.length - 1] || null, budgets, spending, goals };
+}
+function daysToLabel(n) { return n <= 1 ? 'بكرا' : n === 2 ? 'بعد يومين' : `بعد ${n} يوم`; }
+
+/* The salary card shared by Home and Expenses. */
+function salaryHero(p) {
+  const b = p.budget;
+  const used = p.income > 0 ? Math.min(100, Math.round((p.spent + p.saved) / p.income * 100)) : 100;
+  const over = p.left < 0;
+  const label = over ? 'صرفت أكثر من راتبك بـ' : (p.isCurrent ? 'ضايلك لحد الراتب الجاي' : 'ضل من هالراتب');
+  const [ey, em, ed] = b.end.split('-').map(Number);
+  const lastDay = dateKey(new Date(ey, em - 1, ed - 1));
+  const when = p.isCurrent
+    ? `استلمته ${shortDate(b.start)}، والراتب الجاي ${shortDate(b.end)} (${daysToLabel(p.daysLeft)})`
+    : `من ${shortDate(b.start)} لـ ${shortDate(lastDay)}`;
+  return `
+    <section class="hero-card" aria-label="راتبك">
+      <div class="hero-label">${label}</div>
+      <div class="hero-value">${fmt(Math.abs(p.left))}</div>
+      <div class="hero-meter${over ? ' is-over' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="قديش استعملت من الراتب"><span style="width:${used}%"></span></div>
+      <div class="hero-row">
+        <div>الراتب<strong>${fmt(p.income)}</strong></div>
+        <div>صرفت<strong>${fmt(p.spent)}</strong></div>
+        <div>ادخرت<strong>${fmt(p.saved)}</strong></div>
+      </div>
+      <div class="hero-sub" style="margin-top:12px">${when}</div>
+      <div class="btn-row" style="margin-top:14px">
+        <button class="hero-cta" onclick="showAddPersonal()">${ico('i-plus')} سجّل مصروف</button>
+        <button class="hero-cta" onclick="showBudgetSheet('${esc(b.id)}')">${ico('i-pencil')} عدّل الراتب</button>
+      </div>
+    </section>
+    ${p.isCurrent && p.left > 0 ? `
+      <div class="notice">
+        <span class="row-icon" style="background:var(--sys-blue)">${ico('i-info')}</span>
+        <div class="notice-body"><strong>بتقدر تصرف حوالي ${fmt(p.perDay)} باليوم</strong>لحد الراتب الجاي يوم ${shortDate(b.end)}.</div>
+      </div>` : ''}`;
+}
+/* When no salary covers today: either the next one is due, or none was ever entered. */
+function salaryDue(last) {
+  return last && last.end <= today() ? last : null;
+}
+function salaryPromptRow(last) {
+  const due = salaryDue(last);
+  const open = due ? `showBudgetSheet('', '${due.end}')` : 'showBudgetSheet()';
+  return `
+    <div class="list">
+      <button class="list-row has-icon" onclick="${open}">
+        <span class="row-icon" style="background:var(--sys-teal)">${ico('i-wallet')}</span>
+        <div class="row-main">
+          <div class="row-title">${due ? 'اجا موعد راتبك؟ سجّله' : 'سجّل راتبك'}</div>
+          <div class="row-sub is-wrap">${due ? `كان الراتب الجاي يوم ${shortDate(due.end)}.` : 'ومتى الراتب الجاي، وبنقلك قديش بتقدر تصرف كل يوم.'}</div>
+        </div>${CHEVRON}
+      </button>
+    </div>`;
+}
+
 /* ══════════════════════════ Pages ══════════════════════════ */
 
 function setPage(html) {
@@ -484,36 +589,24 @@ function spendRow(it, i) {
 /* ── Home: the month at a glance ── */
 async function renderDashboard() {
   const month = thisMonth();
-  const [sum, totals] = await Promise.all([monthSummary(month), myGroupTotals()]);
+  const [sum, totals, period] = await Promise.all([monthSummary(month), myGroupTotals(), currentPeriod()]);
   const name = getLocalUserName();
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'صباح الخير' : 'مسا الخير';
 
   let hero;
-  if (sum.budget) {
-    const used = sum.income > 0 ? Math.min(100, Math.round(((sum.spent + sum.saved) / sum.income) * 100)) : 100;
-    const over = sum.left < 0;
-    hero = `
-      <section class="hero-card" aria-label="ملخص الشهر">
-        <div class="hero-label">${over ? 'صرفت أكثر من ميزانيتك بـ' : 'ضايلك هالشهر'}</div>
-        <div class="hero-value">${fmt(Math.abs(sum.left))}</div>
-        <div class="hero-meter${over ? ' is-over' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="قديش استعملت من الميزانية"><span style="width:${used}%"></span></div>
-        <div class="hero-row">
-          <div>ميزانية ${esc(MONTH_NAMES[Number(month.slice(5)) - 1])}<strong>${fmt(sum.income)}</strong></div>
-          <div>صرفت<strong>${fmt(sum.spent)}</strong></div>
-          <div>ادخرت<strong>${fmt(sum.saved)}</strong></div>
-        </div>
-        <button class="hero-cta" onclick="showAddPersonal()">${ico('i-plus')} سجّل مصروف</button>
-      </section>`;
+  if (period.sum) {
+    hero = salaryHero(period.sum);
   } else {
+    const due = salaryDue(period.last);
     hero = `
       <section class="hero-card" aria-label="ملخص الشهر">
-        <div class="hero-label">صرفت هالشهر</div>
+        <div class="hero-label">${due ? 'اجا موعد راتبك؟' : 'صرفت هالشهر'}</div>
         <div class="hero-value">${fmt(sum.spent)}</div>
-        <div class="hero-sub">حدد قديش بدك تصرف هالشهر، وبنقلك قديش ضايلك أول بأول.</div>
+        <div class="hero-sub">${due ? `كان الراتب الجاي يوم ${shortDate(due.end)}. سجّله وبنحسبلك من جديد قديش بتقدر تصرف كل يوم.` : 'سجّل راتبك ومتى بيجي الراتب الجاي، وبنقلك قديش بتقدر تصرف كل يوم.'}</div>
         <div class="btn-row" style="margin-top:14px">
           <button class="hero-cta" onclick="showAddPersonal()">${ico('i-plus')} سجّل مصروف</button>
-          <button class="hero-cta" onclick="showBudgetSheet('${month}')">${ico('i-wallet')} حدد الميزانية</button>
+          <button class="hero-cta" onclick="${due ? `showBudgetSheet('', '${due.end}')` : 'showBudgetSheet()'}">${ico('i-wallet')} سجّل الراتب</button>
         </div>
       </section>`;
   }
@@ -592,9 +685,9 @@ function showQuickAdd() {
           <span class="row-icon" style="background:var(--sys-green)">${ico('i-jar')}</span>
           <div class="row-main"><div class="row-title">مصاري للادخار</div><div class="row-sub">حطها بهدف ادخار</div></div>${CHEVRON}
         </button>
-        <button class="list-row has-icon" onclick="closeModal();showBudgetSheet('${thisMonth()}')">
+        <button class="list-row has-icon" onclick="closeModal();showBudgetSheet()">
           <span class="row-icon" style="background:var(--sys-teal)">${ico('i-wallet')}</span>
-          <div class="row-main"><div class="row-title">ميزانية الشهر</div><div class="row-sub">قديش بدك تصرف هالشهر</div></div>${CHEVRON}
+          <div class="row-main"><div class="row-title">الراتب</div><div class="row-sub">متى استلمته ومتى الجاي</div></div>${CHEVRON}
         </button>
       </div>
     </div>
@@ -618,7 +711,8 @@ function showQuickAdd() {
 /* ── Expenses: everything I spent, month by month ── */
 async function renderPersonal() {
   const month = state.expensesMonth || thisMonth();
-  const all = await mySpending();
+  const period = await currentPeriod();
+  const all = period.spending;
   const items = all.filter(i => monthOf(i.date) === month).sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(b.id).localeCompare(String(a.id)));
   const total = round2(items.reduce((s, i) => s + i.amount, 0));
   const byCat = {};
@@ -629,14 +723,22 @@ async function renderPersonal() {
   items.forEach(i => { (byDay[i.date] = byDay[i.date] || []).push(i); });
   const dayKeys = Object.keys(byDay).sort().reverse();
   const isCurrent = month === thisMonth();
+  let salary = '';
+  if (isCurrent) {
+    salary = period.sum ? salaryHero(period.sum) : salaryPromptRow(period.last);
+  } else {
+    const b = period.budgets.filter(x => monthOf(x.start) === month).pop();
+    if (b) salary = salaryHero(summarizePeriod(b, all, period.goals));
+  }
 
   setPage(`
-    ${pageHeader('المصاريف', 'كل اللي صرفته، يوم بيوم', addBtn('showAddPersonal()', 'سجّل مصروف'))}
+    ${pageHeader('المصاريف', 'راتبك وكل اللي صرفته، يوم بيوم', addBtn('showAddPersonal()', 'سجّل مصروف'))}
     <div class="month-nav" role="group" aria-label="اختار الشهر">
       <button class="icon-btn is-plain" onclick="moveExpensesMonth(-1)" aria-label="الشهر اللي قبل">${ico('i-chevron-back')}</button>
       <div class="month-nav-label"><strong>${monthLabel(month)}</strong><span>${fmt(total)}</span></div>
       <button class="icon-btn is-plain" onclick="moveExpensesMonth(1)" aria-label="الشهر اللي بعد" ${isCurrent ? 'disabled' : ''}>${ico('i-chevron-fwd')}</button>
     </div>
+    ${salary}
     ${cats.length ? `
       <div class="card">
         <div class="split-bar" aria-hidden="true">${cats.map(([c, v]) => `<span style="width:${(v / total * 100).toFixed(1)}%;background:${category(c).color}"></span>`).join('')}</div>
@@ -666,142 +768,6 @@ function moveExpensesMonth(delta) {
   renderPersonal();
 }
 
-/* ── Budget: one number per month, and how much of it is left ── */
-async function renderBudgetList() {
-  const month = thisMonth();
-  const [sum, budgets, spending, goals] = await Promise.all([monthSummary(month), db.getAll('budgets'), mySpending(), savingsGoals()]);
-  const months = [...new Set(budgets.map(b => b.month).filter(Boolean))].filter(m => m !== month).sort().reverse();
-
-  const card = (m, s) => {
-    const used = s.income > 0 ? Math.round((s.spent + s.saved) / s.income * 100) : 0;
-    return `
-      <a class="list-row has-icon" href="#budgetDetail/${m}">
-        <span class="row-icon" style="background:${s.left < 0 ? 'var(--sys-red)' : 'var(--sys-teal)'}">${ico('i-calendar')}</span>
-        <div class="row-main">
-          <div class="row-title">${monthLabel(m)}</div>
-          <div class="row-sub">صرفت ${fmt(s.spent)} من ${fmt(s.income)} (${used}%)</div>
-        </div>
-        <div class="row-value ${s.left < 0 ? 'negative' : 'positive'}">${s.left < 0 ? '−' : ''}${fmt(Math.abs(s.left))}</div>
-        ${CHEVRON}
-      </a>`;
-  };
-  const summarize = m => {
-    const items = spending.filter(i => monthOf(i.date) === m);
-    const income = round2(budgets.filter(b => b.month === m).reduce((s, b) => s + (Number(b.income) || 0), 0));
-    const spent = round2(items.reduce((s, i) => s + i.amount, 0));
-    const saved = savedInMonth(goals, m);
-    return { income, spent, saved, left: round2(income - spent - saved) };
-  };
-
-  setPage(`
-    ${pageHeader('الميزانية', 'قديش بدك تصرف بالشهر، وقديش ضايلك', sum.budget ? addBtn('showAddPersonal()', 'سجّل مصروف') : '')}
-    ${sum.budget ? budgetHero(sum, true) : `
-      <div class="card">${emptyState('i-wallet', `ما حددت ميزانية ${MONTH_NAMES[Number(month.slice(5)) - 1]}`, 'اكتب قديش معك تصرف هالشهر (راتبك مثلاً). كل مصروف بتسجله بينقص منها، والادخار كمان.', 'حدد ميزانية الشهر', `showBudgetSheet('${month}')`)}</div>`}
-    ${sum.budget ? budgetBreakdown(sum) : ''}
-    ${months.length ? `
-      <section class="section">
-        <h2 class="section-title">الشهور اللي قبل</h2>
-        <div class="list">${months.map(m => card(m, summarize(m))).join('')}</div>
-      </section>` : ''}
-    <section class="section">
-      <div class="list">
-        <button class="list-row has-icon" onclick="showBudgetSheet('${shiftMonth(month, 1)}')">
-          <span class="row-icon is-soft">${ico('i-plus')}</span>
-          <div class="row-main"><div class="row-title" style="color:var(--primary)">جهّز ميزانية الشهر الجاي</div></div>
-        </button>
-      </div>
-    </section>
-  `);
-}
-
-function budgetHero(sum, withLink) {
-  const used = sum.income > 0 ? Math.min(100, Math.round((sum.spent + sum.saved) / sum.income * 100)) : 100;
-  const over = sum.left < 0;
-  return `
-    <section class="hero-card" aria-label="ميزانية ${monthLabel(sum.month)}">
-      <div class="hero-label">${over ? 'صرفت أكثر من الميزانية بـ' : 'ضايلك'}</div>
-      <div class="hero-value">${fmt(Math.abs(sum.left))}</div>
-      <div class="hero-meter${over ? ' is-over' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="قديش استعملت من الميزانية"><span style="width:${used}%"></span></div>
-      <div class="hero-row">
-        <div>الميزانية<strong>${fmt(sum.income)}</strong></div>
-        <div>صرفت<strong>${fmt(sum.spent)}</strong></div>
-        <div>ادخرت<strong>${fmt(sum.saved)}</strong></div>
-      </div>
-      <div class="btn-row" style="margin-top:14px">
-        <button class="hero-cta" onclick="showAddPersonal('${sum.month}')">${ico('i-plus')} سجّل مصروف</button>
-        <button class="hero-cta" onclick="showBudgetSheet('${sum.month}')">${ico('i-pencil')} عدّل الميزانية</button>
-      </div>
-      ${withLink ? '' : ''}
-    </section>`;
-}
-
-function budgetBreakdown(sum) {
-  const byCat = {};
-  sum.items.forEach(i => { byCat[i.category] = (byCat[i.category] || 0) + i.amount; });
-  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-  const days = new Date(Number(sum.month.slice(0, 4)), Number(sum.month.slice(5)), 0).getDate();
-  const isCurrent = sum.month === thisMonth();
-  const daysLeft = isCurrent ? days - new Date().getDate() + 1 : 0;
-  const perDay = isCurrent && sum.left > 0 ? sum.left / daysLeft : 0;
-  return `
-    ${isCurrent && sum.left > 0 ? `
-      <div class="notice">
-        <span class="row-icon" style="background:var(--sys-blue)">${ico('i-info')}</span>
-        <div class="notice-body"><strong>بتقدر تصرف حوالي ${fmt(perDay)} باليوم</strong>ضايل ${daysLeft} يوم للشهر.</div>
-      </div>` : ''}
-    <section class="section">
-      <h2 class="section-title is-large">وين راحت المصاري ${sum.items.length ? `<a href="#personal">كل المصاريف</a>` : ''}</h2>
-      ${cats.length ? `
-        <div class="card">
-          <div class="split-bar" aria-hidden="true">${cats.map(([c, v]) => `<span style="width:${(v / sum.spent * 100).toFixed(1)}%;background:${category(c).color}"></span>`).join('')}</div>
-          <div class="list">
-            ${cats.map(([c, v]) => `
-              <div class="list-row has-icon">
-                ${catTile(c)}
-                <div class="row-main"><div class="row-title">${esc(category(c).name)}</div></div>
-                <div class="row-value">${Math.round(v / sum.spent * 100)}%</div>
-                <div class="row-value is-strong">${fmt(v)}</div>
-              </div>`).join('')}
-            ${sum.saved > 0 ? `
-              <a class="list-row has-icon" href="#savings">
-                <span class="row-icon" style="background:var(--sys-green)">${ico('i-jar')}</span>
-                <div class="row-main"><div class="row-title">ادخار</div></div>
-                <div class="row-value is-strong positive">${fmt(sum.saved)}</div>${CHEVRON}
-              </a>` : ''}
-          </div>
-        </div>` : `<div class="card"><p class="row-sub is-wrap" style="text-align:center;padding:12px">لسا ما سجلت مصاريف بهالشهر.</p></div>`}
-    </section>`;
-}
-
-async function renderBudgetDetail(param) {
-  /* Accepts a month (YYYY-MM) or, from older links, a budget id. */
-  let month = param;
-  if (!/^\d{4}-\d{2}$/.test(param || '')) {
-    const b = param ? await db.get('budgets', param) : null;
-    if (!b) { navigate('budget'); return; }
-    month = b.month;
-  }
-  if (month === thisMonth()) { history.replaceState(null, '', '#budget'); return renderBudgetList(); }
-  const sum = await monthSummary(month);
-  const rows = sum.items.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  setPage(`
-    <div class="nav-row">
-      <a class="back-btn" href="#budget">${ico('i-chevron-back')} الميزانية</a>
-      <div class="header-actions">
-        ${sum.budget ? `<button class="icon-btn is-danger" onclick="deleteBudget('${month}')" aria-label="احذف ميزانية الشهر">${ico('i-trash')}</button>` : ''}
-      </div>
-    </div>
-    ${pageHeader(monthLabel(month))}
-    ${sum.budget ? budgetHero(sum) : `<div class="card">${emptyState('i-wallet', 'ما في ميزانية لهالشهر', 'حددها وبنحسبلك قديش ضايلك.', 'حدد الميزانية', `showBudgetSheet('${month}')`)}</div>`}
-    ${sum.budget ? budgetBreakdown(sum) : ''}
-    ${rows.length ? `
-      <section class="section">
-        <h2 class="section-title">المصاريف</h2>
-        <div class="list stagger">${rows.map(spendRow).join('')}</div>
-      </section>` : ''}
-  `);
-}
-
 /* ── Savings: goals you put money towards ── */
 async function renderSavings() {
   const goals = await savingsGoals();
@@ -812,7 +778,7 @@ async function renderSavings() {
     <section class="hero-card is-savings" aria-label="مجموع الادخار">
       <div class="hero-label">مجموع اللي ادخرته</div>
       <div class="hero-value">${fmt(total)}</div>
-      <div class="hero-sub">هالشهر حطيت ${fmt(month)}${month > 0 ? '، وهاد بينحسب من ميزانية الشهر' : ''}</div>
+      <div class="hero-sub">هالشهر حطيت ${fmt(month)}${month > 0 ? '، وهاد بينقص من راتبك' : ''}</div>
       ${goals.length ? `<button class="hero-cta" style="margin-top:14px" onclick="showSavingsQuick()">${ico('i-plus')} حط مصاري</button>` : ''}
     </section>
     ${goals.length ? `
@@ -1207,52 +1173,90 @@ async function deletePersonal(kind, id) {
   refresh();
 }
 
-/* ── Month budget ── */
-async function showBudgetSheet(month) {
-  month = month || thisMonth();
-  const existing = await budgetForMonth(month);
-  const months = [];
-  for (let k = -2; k <= 2; k++) months.push(shiftMonth(thisMonth(), k));
-  if (!months.includes(month)) months.push(month);
-  showModal(existing ? 'عدّل الميزانية' : 'ميزانية الشهر', `
-    <p class="form-hint" style="padding:0 4px 14px">قديش بدك تصرف بهالشهر؟ عادة الراتب أو المصروف الشهري. كل مصروف وكل مبلغ بتحطه بالادخار بينقص منها.</p>
-    <div class="form-group">${amountField('bIncome', state.currency, existing ? existing.income : '')}</div>
+/* ── Salary: how much came, when it came, and when the next one is due ── */
+async function showBudgetSheet(arg, paidOnPreset) {
+  const budgets = await db.getAll('budgets');
+  let existing = null;
+  if (/^\d{4}-\d{2}$/.test(arg || '')) existing = budgets.find(b => b.month === arg) || null;
+  else if (arg) existing = budgets.find(b => b.id === arg) || null;
+  const last = (await allBudgets()).pop() || null;
+  const period = existing ? budgetPeriod(existing) : null;
+  const paidOn = period ? period.start : (isDateKey(paidOnPreset) ? paidOnPreset : today());
+  const next = period ? period.end : addMonthsToDate(paidOn, 1);
+  const amount = existing ? existing.income : (last ? last.income : '');
+  window._bEditId = existing ? existing.id : null;
+  window._bNextTouched = !!existing;
+  showModal(existing ? 'عدّل الراتب' : 'سجّل راتبك', `
+    <p class="form-hint" style="padding:0 4px 14px">الراتب أو أي مبلغ بتصرف منه. كل مصروف وكل مبلغ بتحطه بالادخار بينقص منه لحد الراتب الجاي.</p>
+    <div class="form-group">${amountField('bIncome', state.currency, amount)}</div>
     <div class="form-group">
-      <label class="form-label" for="bMonth">الشهر</label>
-      <select class="form-select" id="bMonth">${months.sort().map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${monthLabel(m)}</option>`).join('')}</select>
+      <label class="form-label" for="bPaidOn">متى استلمته؟</label>
+      <input class="form-input" type="date" id="bPaidOn" value="${paidOn}" onchange="syncNextPayday()">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="bNext">متى الراتب الجاي؟</label>
+      <input class="form-input" type="date" id="bNext" value="${next}" onchange="window._bNextTouched=true">
     </div>
     <p class="form-error" id="bError" role="alert"></p>
     <div class="sheet-actions">
       <button class="btn btn-primary btn-block btn-lg" onclick="saveBudget()">احفظ</button>
+      ${existing ? `<button class="btn btn-plain btn-block is-danger" onclick="deleteBudget('${esc(existing.id)}')">احذف هالراتب</button>` : ''}
     </div>
   `);
   document.getElementById('bIncome')?.focus();
 }
-function showAddBudget() { return showBudgetSheet(thisMonth()); }
-function showEditBudget(idOrMonth) { return showBudgetSheet(/^\d{4}-\d{2}$/.test(idOrMonth || '') ? idOrMonth : thisMonth()); }
+function syncNextPayday() {
+  if (window._bNextTouched) return;
+  const paid = document.getElementById('bPaidOn')?.value;
+  const next = document.getElementById('bNext');
+  if (isDateKey(paid) && next) next.value = addMonthsToDate(paid, 1);
+}
+function showAddBudget() { return showBudgetSheet(); }
+function showEditBudget(idOrMonth) { return showBudgetSheet(idOrMonth || ''); }
 
 async function saveBudget() {
   const income = round2(num(document.getElementById('bIncome')?.value));
-  const month = document.getElementById('bMonth')?.value || thisMonth();
-  if (!(income > 0)) return setError('bError', 'اكتب مبلغ الميزانية');
-  const budgets = (await db.getAll('budgets')).filter(b => b.month === month);
-  const main = budgets[0] || { id: uid(), name: monthLabel(month), month, categories: [], createdAt: new Date().toISOString() };
+  const paidOn = document.getElementById('bPaidOn')?.value || '';
+  const nextPayday = document.getElementById('bNext')?.value || '';
+  if (!(income > 0)) return setError('bError', 'اكتب قديش الراتب');
+  if (!isDateKey(paidOn)) return setError('bError', 'اختار متى استلمت الراتب');
+  if (!isDateKey(nextPayday)) return setError('bError', 'اختار متى الراتب الجاي');
+  if (nextPayday <= paidOn) return setError('bError', 'موعد الراتب الجاي لازم يكون بعد يوم الاستلام');
+  const budgets = await db.getAll('budgets');
+  let main = window._bEditId ? budgets.find(b => b.id === window._bEditId) : null;
+  if (!main) main = budgets.find(b => b.paidOn === paidOn) || budgets.find(b => !b.paidOn && b.month === monthOf(paidOn)) || null;
+  if (!main) main = { id: uid(), categories: [], createdAt: new Date().toISOString() };
   main.income = income;
-  main.name = monthLabel(month);
+  main.paidOn = paidOn;
+  main.nextPayday = nextPayday;
+  main.month = monthOf(paidOn);
+  main.name = `راتب ${shortDate(paidOn)}`;
   await db.put('budgets', main);
-  /* older versions allowed several budgets for one month; fold them into one */
-  for (const extra of budgets.slice(1)) {
-    const txs = await db.getAllByIndex('budgetTransactions', 'budgetId', extra.id);
-    for (const t of txs) { t.budgetId = main.id; await db.put('budgetTransactions', t); }
-    await db.delete('budgets', extra.id);
+  for (const b of budgets) {
+    if (b.id === main.id) continue;
+    /* older versions allowed several budgets for one month; fold them into this one */
+    if (!b.paidOn && b.month === main.month) {
+      const txs = await db.getAllByIndex('budgetTransactions', 'budgetId', b.id);
+      for (const t of txs) { t.budgetId = main.id; await db.put('budgetTransactions', t); }
+      await db.delete('budgets', b.id);
+      continue;
+    }
+    /* an earlier salary can't run past the day this one came */
+    const p = budgetPeriod(b);
+    if (p.start < paidOn && p.end > paidOn) {
+      b.paidOn = p.start;
+      b.nextPayday = paidOn;
+      await db.put('budgets', b);
+    }
   }
+  window._bEditId = null;
   closeModal();
-  toast('انحفظت الميزانية', 'success');
+  toast('انحفظ الراتب', 'success');
   refresh();
 }
 
 async function deleteBudget(monthOrId) {
-  const ok = await appConfirm({ title: 'تحذف ميزانية هالشهر؟', message: 'المصاريف نفسها بتضل، بس الرقم اللي حددته بينحذف.', confirm: 'احذف', danger: true });
+  const ok = await appConfirm({ title: 'تحذف هالراتب؟', message: 'المصاريف نفسها بتضل، بس الراتب وتواريخه بينحذفوا.', confirm: 'احذف', danger: true });
   if (!ok) return;
   const budgets = await db.getAll('budgets');
   const targets = budgets.filter(b => b.month === monthOrId || b.id === monthOrId);
@@ -1266,7 +1270,9 @@ async function deleteBudget(monthOrId) {
     await db.delete('budgets', b.id);
   }
   toast('انحذفت الميزانية', 'success');
-  navigate('budget');
+  closeModal();
+  toast('انحذف الراتب', 'success');
+  refresh();
 }
 
 /* Kept for links from older versions */
@@ -1289,7 +1295,7 @@ async function showGoalSheet(goalId) {
       <div class="form-group">
         <label class="form-label" for="gStart">معك إشي من هلأ؟ (اختياري)</label>
         ${amountField('gStart', state.currency, '')}
-        <p class="form-hint">اللي بتحطه هون ما بينحسب من ميزانية هالشهر.</p>
+        <p class="form-hint">اللي بتحطه هون ما بينقص من راتبك.</p>
       </div>`}
     <p class="form-error" id="gError" role="alert"></p>
     <div class="sheet-actions">
@@ -1339,7 +1345,7 @@ async function showDepositSheet(goalId, sign) {
       <label class="form-label" for="dNote">ملاحظة (اختياري)</label>
       <input class="form-input" id="dNote" maxlength="60" placeholder="${out ? 'ليش سحبت؟' : 'مثلاً: من الراتب'}">
     </div>
-    <p class="form-hint">${out ? `معك فيه ${fmt(goal.saved)}.` : 'المبلغ بينحسب من ميزانية هالشهر.'}</p>
+    <p class="form-hint">${out ? `معك فيه ${fmt(goal.saved)}.` : 'المبلغ بينقص من راتبك.'}</p>
     <p class="form-error" id="dError" role="alert"></p>
     <div class="sheet-actions">
       <button class="btn ${out ? 'btn-danger' : 'btn-primary'} btn-block btn-lg" onclick="saveDeposit('${esc(goal.id)}',${out ? -1 : 1})">${out ? 'اسحب' : 'حط'}</button>
@@ -1998,7 +2004,7 @@ function renderSettings() {
       ${linkRow('العملة', `${CURRENCY_NAMES[state.currency] || state.currency} (${CURRENCY_SYMBOLS[state.currency] || ''})`, 'showCurrencySheet()', 'i-coin', 'var(--sys-green)')}
       ${toggleRow('احسب حصتي من المجموعات', 'حصتك من مصاريف المجموعات بتنحسب من مصاريف الشهر', state.countGroupShare, 'toggleGroupShare()', 'i-people', 'var(--sys-orange)')}
     </div>
-    <p class="section-footer">العملة هاي للمصاريف والميزانية والادخار. كل مجموعة إلها عملتها.</p>
+    <p class="section-footer">العملة هاي للمصاريف والراتب والادخار. كل مجموعة إلها عملتها.</p>
 
     <h2 class="section-title">الشكل</h2>
     <div class="list" style="margin-bottom:28px">
@@ -2329,7 +2335,7 @@ function navigate(page) {
   else location.hash = '#' + page;
 }
 
-const NAV_PARENT = { group: 'groups', budgetDetail: 'budget', cloudgroup: 'cloud', join: 'groups' };
+const NAV_PARENT = { group: 'groups', budget: 'personal', budgetDetail: 'personal', cloudgroup: 'cloud', join: 'groups' };
 
 async function handleRoute() {
   const hash = location.hash.slice(1) || 'home';
@@ -2376,8 +2382,14 @@ async function handleRoute() {
   switch (page) {
     case 'home': await renderDashboard(); break;
     case 'personal': await renderPersonal(); break;
-    case 'budget': await renderBudgetList(); break;
-    case 'budgetDetail': await renderBudgetDetail(parts[1]); break;
+    case 'budget':
+    case 'budgetDetail':
+      /* the budget lives in Expenses now; old links land there */
+      state.expensesMonth = /^\d{4}-\d{2}$/.test(parts[1] || '') && parts[1] <= thisMonth() ? parts[1] : thisMonth();
+      history.replaceState(null, '', '#personal');
+      state.currentPage = 'personal';
+      await renderPersonal();
+      break;
     case 'savings': await renderSavings(); break;
     case 'groups': await renderGroups(); break;
     case 'group': await renderGroupPage(parts[1]); break;
@@ -2578,7 +2590,7 @@ document.addEventListener('DOMContentLoaded', init);
 /* Everything an inline onclick or another script calls. */
 Object.assign(window, {
   navigate, showQuickAdd, showAddPersonal, selectPersonalCat, savePersonal, showSpendDetail, deletePersonal, moveExpensesMonth,
-  showBudgetSheet, showAddBudget, showEditBudget, saveBudget, deleteBudget, budgetAddTx, budgetDelTx,
+  showBudgetSheet, syncNextPayday, showAddBudget, showEditBudget, saveBudget, deleteBudget, budgetAddTx, budgetDelTx,
   showGoalSheet, saveGoal, showSavingsQuick, showDepositSheet, saveDeposit, showGoalDetail, deleteGoal,
   filterGroups, setMe, switchGroupTab, deleteSettlement,
   showCreateGroup, addMemberToList, removeMemberFromList, markMe, pickGroupIcon, pickGroupColor, saveNewGroup, saveGroupEdit, deleteGroup,

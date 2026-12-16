@@ -60,8 +60,8 @@
       id: 'budget',
       type: 'centered',
       art: { icon: 'i-wallet', color: 'var(--sys-green)' },
-      title: tr('tour_step_budget_title', 'الميزانية والادخار'),
-      body: tr('tour_step_budget_body', 'اكتب دخلك الشهري وبنحسبلك قديش ضايلك، وحط هدف ادخار وتابعه.'),
+      title: tr('tour_step_budget_title', 'الراتب والادخار'),
+      body: tr('tour_step_budget_body', 'سجّل راتبك ومتى بيجي الراتب الجاي، وبنقلك قديش بتقدر تصرف كل يوم. وحط هدف ادخار وتابعه.'),
     },
     {
       id: 'groups',
