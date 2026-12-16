@@ -1,12 +1,9 @@
 /* ============================================================
-   Onboarding — Interactive Hands-On Coachmarks
+   Onboarding: a short welcome on first launch
    ------------------------------------------------------------
-   بدلاً من نصوص بس، الجولة دي بتقود المستخدم خطوة بخطوة:
-   1. يكتب اسمه
-   2. يعمل أول مجموعة
-   3. يضيف أعضاء
-   4. يسجل أول مصروف
-   كل خطوة بتتأكد إن المستخدم أنجزها قبل ما تكمل.
+   Asks for the user's name, then explains the four places of the
+   app (expenses, budget, savings, groups) in one sentence each.
+   It runs once; Settings can replay it.
    ============================================================ */
 (function () {
   'use strict';
@@ -37,65 +34,49 @@
     {
       id: 'welcome',
       type: 'centered',
-      title: tr('tour_step_welcome_title', 'أهلاً بيك في SplitEase! 👋'),
-      body: tr('tour_step_welcome_body', 'بتطبيق يقسّم مصاريف الشلة ويقولك مين عليه مين — من غير ما تحسب بإيدك. هنتعلّم سوا في دقيقة.'),
+      art: 'logo',
+      title: tr('tour_step_welcome_title', 'أهلا فيك بـ SplitEase'),
+      body: tr('tour_step_welcome_body', 'مكان واحد لمصاريفك وميزانيتك وادخارك، وحساب الشلة بدون آلة حاسبة.'),
       cta: tr('tour_start', 'يلا نبدأ'),
     },
     {
       id: 'name',
       type: 'input',
-      title: tr('tour_step_name_title', 'أولاً: اسمك؟'),
-      body: tr('tour_step_name_body', 'اكتب اسمك عشان يظهر في المجموعات والمصاريف. هيتحفظ محلياً على جهازك.'),
-      placeholder: tr('tour_step_name_placeholder', 'مثال: أحمد'),
+      art: { icon: 'i-person', color: 'var(--sys-blue)' },
+      title: tr('tour_step_name_title', 'شو اسمك؟'),
+      body: tr('tour_step_name_body', 'بنستخدمه بالمجموعات عشان نعرف شو إلك وشو عليك. بنحفظه على جهازك بس.'),
+      placeholder: tr('tour_step_name_placeholder', 'مثلا: إبراهيم'),
       validate: (val) => val.trim().length >= 2,
       onComplete: (val) => { window.setLocalUserName?.(val.trim()); },
-      successMsg: tr('tour_step_name_done', 'تمام، اسمك محفوظ ✅'),
     },
     {
-      id: 'create-group',
-      type: 'action',
-      title: tr('tour_step_create_group_title', 'الخطوة التانية: اصنع أول شلة'),
-      body: tr('tour_step_create_group_body', 'اضغط «مجموعة جديدة» وسمّي شلتك (مثلاً: شقة الطلاب، رحلة الغردقة).'),
-      trigger: 'groups',           // navigate to groups page
-      targetSel: '#groupsGrid .group-card, .empty-state button', // first group card OR create button
-      actionText: tr('create_group', 'مجموعة جديدة'),
-      successMsg: tr('tour_step_create_group_done', 'ممتاز! شلتك جاهزة ✅'),
-      waitFor: () => window.state?.groups?.length > 0,
+      id: 'expenses',
+      type: 'centered',
+      art: { icon: 'i-receipt', color: 'var(--sys-orange)' },
+      title: tr('tour_step_expenses_title', 'المصاريف'),
+      body: tr('tour_step_expenses_body', 'أي اشي بتدفعه لحالك سجله هون: المبلغ والنوع، وخلص.'),
     },
     {
-      id: 'add-members',
-      type: 'action',
-      title: tr('tour_step_add_member_title', 'الخطوة التالتة: ضيف أصحابك'),
-      body: tr('tour_step_add_member_body', 'اكتب أسماء اللي في الشلة. كل واحد هيتحفظ معه رصيده.'),
-      trigger: 'group-edit',       // will be set dynamically to the new group's edit page
-      targetSel: '#newMemberName',
-      actionText: tr('add_member', 'إضافة'),
-      successMsg: tr('tour_step_add_member_done', 'أصحابك اتضافوا ✅'),
-      waitFor: () => {
-        const g = window.state?.groups?.[0];
-        return g?.members && g.members.length >= 2;
-      },
+      id: 'budget',
+      type: 'centered',
+      art: { icon: 'i-wallet', color: 'var(--sys-green)' },
+      title: tr('tour_step_budget_title', 'الميزانية والادخار'),
+      body: tr('tour_step_budget_body', 'اكتب دخلك الشهري وبنحسبلك قديش ضايلك، وحط هدف ادخار وتابعه.'),
     },
     {
-      id: 'add-expense',
-      type: 'action',
-      title: tr('tour_step_add_expense_title', 'الخطوة الأخيرة: سجّل أول مصروف'),
-      body: tr('tour_step_add_expense_body', 'اضغط زر + بالأسفل، اكتب المبلغ والفئة، اختار مين دفع، واضغط حفظ.'),
-      trigger: 'group-detail',     // navigate to the group page
-      targetSel: '#fab',
-      actionText: tr('add_expense', 'مصروف جديد'),
-      successMsg: tr('tour_step_add_expense_done', 'برافو! أول مصروف اتسجّل ✅ — هتلاقيه في المجموعة والتقارير.'),
-      waitFor: () => {
-        // Check if any expense exists in the first group
-        return window.__onboardingExpenseAdded === true;
-      },
+      id: 'groups',
+      type: 'centered',
+      art: { icon: 'i-people', color: 'var(--sys-indigo)' },
+      title: tr('tour_step_groups_title', 'المجموعات'),
+      body: tr('tour_step_groups_body', 'للمصاريف المشتركة مع الشلة أو العيلة: بنقسم الحساب وبنقلك مين لازم يدفع لمين.'),
     },
     {
       id: 'done',
       type: 'centered',
-      title: tr('tour_step_all_done_title', 'خلّصنا! 🎉'),
-      body: tr('tour_step_all_done_body', 'دلوقتي تقدر: تضيف مصاريف، تشوف مين عليه مين، تعمل تسويات، وتصدر تقارير. كل حاجة بتتتحفظ أوتوماتيك.'),
-      cta: tr('tour_step_all_done_cta', 'ابدأ دلوقتي'),
+      art: { icon: 'i-checkcircle', color: 'var(--sys-green)' },
+      title: tr('tour_step_all_done_title', 'جاهز'),
+      body: tr('tour_step_all_done_body', 'زر + فوق بكل صفحة بيضيف بسرعة. وبتقدر ترجع هالشرح من الإعدادات.'),
+      cta: tr('tour_step_all_done_cta', 'ابدأ'),
       finish: true,
     },
   ];
@@ -154,6 +135,7 @@
     card.setAttribute('aria-describedby', 'tourBody');
     card.tabIndex = -1;
     card.innerHTML = [
+      '<div class="tour-art" id="tourArt" aria-hidden="true"></div>',
       '<p class="tour-count" id="tourCount" aria-live="polite"></p>',
       '<h2 class="tour-title" id="tourTitle"></h2>',
       '<p class="tour-body" id="tourBody"></p>',
@@ -174,6 +156,7 @@
     ui = {
       wrap, card, ring,
       bands,
+      art: card.querySelector('#tourArt'),
       count: card.querySelector('#tourCount'),
       title: card.querySelector('#tourTitle'),
       body: card.querySelector('#tourBody'),
@@ -184,7 +167,7 @@
       next: card.querySelector('#tourNext'),
     };
 
-    ui.skip.textContent = tr('tour_skip', 'تخطي');
+    ui.skip.textContent = tr('tour_skip', 'تخطّي');
     ui.back.textContent = tr('tour_back', 'رجوع');
 
     card.addEventListener('click', (e) => {
@@ -303,6 +286,19 @@
   }
 
   /* ── Step Renderers ── */
+  function paintArt(step) {
+    const art = step.art;
+    if (!art) { ui.art.hidden = true; ui.art.innerHTML = ''; return; }
+    ui.art.hidden = false;
+    if (art === 'logo') {
+      ui.art.style.background = 'none';
+      ui.art.innerHTML = '<img src="icons/icon.svg" alt="">';
+      return;
+    }
+    ui.art.style.background = art.color;
+    ui.art.innerHTML = '<svg class="icon"><use href="#' + art.icon + '"/></svg>';
+  }
+
   function renderCentered(step) {
     ui.inputWrap.style.display = 'none';
     ui.inputWrap.innerHTML = '';
@@ -312,6 +308,7 @@
     ui.count.style.direction = 'ltr';
     ui.count.style.display = 'inline-block';
     ui.count.textContent = '';
+    paintArt(step);
     ui.title.textContent = step.title;
     ui.body.textContent = step.body;
     ui.next.textContent = step.cta || tr('tour_next', 'التالي');
@@ -330,12 +327,13 @@
     ui.card.classList.add('is-center');
     ui.count.style.direction = 'ltr';
     ui.count.style.display = 'inline-block';
-    ui.count.textContent = `${index + 1} / ${STEPS.length}`;
+    ui.count.textContent = '';
+    paintArt(step);
     ui.title.textContent = step.title;
     ui.body.textContent = step.body;
     ui.inputWrap.style.display = 'block';
     ui.inputWrap.innerHTML = `
-      <input type="text" id="tourInput" class="form-input" placeholder="${step.placeholder || ''}" autocomplete="off" aria-label="${step.title}">
+      <input type="text" id="tourInput" class="form-input" autocomplete="name" enterkeyhint="next">
     `;
     ui.next.textContent = tr('tour_next', 'التالي');
     ui.next.disabled = true;
@@ -345,6 +343,11 @@
     ui.wrap.hidden = false;
 
     const input = document.getElementById('tourInput');
+    input.placeholder = step.placeholder || '';
+    input.setAttribute('aria-label', step.title);
+    const saved = (typeof window.getLocalUserName === 'function') ? window.getLocalUserName() : '';
+    if (saved) input.value = saved;
+    ui.next.disabled = step.validate ? !step.validate(input.value) : !input.value.trim();
     input.focus({ preventScroll: true });
     input.addEventListener('input', () => {
       const ok = step.validate ? step.validate(input.value) : input.value.trim().length > 0;
@@ -471,7 +474,16 @@
     requestAnimationFrame(() => ui.card.classList.remove('is-swapping'));
   }
 
-  function next() { swap(() => go(index + 1)); }
+  function next() {
+    const step = STEPS[index];
+    if (step && step.type === 'input') {
+      const input = document.getElementById('tourInput');
+      const val = input ? input.value : '';
+      if (step.validate && !step.validate(val)) return;
+      if (step.onComplete) step.onComplete(val);
+    }
+    swap(() => go(index + 1));
+  }
   function prev() { if (index > 0) { if (currentStepData) cleanupActionListener(); swap(() => go(index - 1)); } }
 
   function start(options) {
@@ -508,9 +520,10 @@
 
     const last = STEPS[index];
     if (last && last.finish && typeof window.toast === 'function') {
-      window.toast(tr('tour_finished_toast', 'يلا نبدأ بالشلّة الأولى'), 'success');
+      window.toast(tr('tour_finished_toast', 'أهلا فيك'), 'success');
+      if (typeof window.navigate === 'function') window.navigate('home');
     } else if (last && last.id === 'welcome' && typeof window.toast === 'function') {
-      window.toast(tr('tour_skipped_toast', 'تقدر ترجّع الشرح وقت ما تحب من الإعدادات'), 'info');
+      window.toast(tr('tour_skipped_toast', 'بتقدر ترجع الشرح من الإعدادات'), 'info');
     }
   }
 
@@ -534,12 +547,6 @@
     }
   });
 
-  // Listen for expense added to complete the last step
-  const originalShowExpenseDetail = window.showExpenseDetail;
-  window.showExpenseDetail = function(...args) {
-    window.__onboardingExpenseAdded = true;
-    return originalShowExpenseDetail?.apply(this, args);
-  };
 
   // Auto-start when DOM ready
   if (document.readyState === 'loading') {

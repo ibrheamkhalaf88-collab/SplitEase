@@ -5,7 +5,7 @@
    (IndexedDB), so we precache the whole shell.
    Push notifications via Web Push API (VAPID).
    ============================================================ */
-const CACHE_NAME = 'splitease-v11';
+const CACHE_NAME = 'splitease-v12';
 
 /* VAPID public key — base64url encoded, no padding.
    Generate with: npx web-push generate-vapid-keys
@@ -29,6 +29,7 @@ const ASSETS = [
   './js/cloud-ui.js',
   './js/onboarding.js',
   './js/supabase-config.js',
+  './icons/icon.svg',
   './icons/icon-72.png',
   './icons/icon-96.png',
   './icons/icon-128.png',

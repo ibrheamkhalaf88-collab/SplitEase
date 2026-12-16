@@ -1,14 +1,14 @@
 {
   "name": "SplitEase - حساب الشلة",
   "short_name": "SplitEase",
-  "description": "تطبيق تقاسم المصاريف الجماعية بسهولة",
+  "description": "مصاريفك وميزانيتك وادخارك وحسابات الشلة بمكان واحد",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui", "browser"],
   "orientation": "portrait-primary",
-  "theme_color": "#0D9488",
-  "background_color": "#F0F4F8",
+  "theme_color": "#F2F2F7",
+  "background_color": "#F2F2F7",
   "categories": ["finance", "productivity", "social"],
   "lang": "ar",
   "dir": "rtl",
@@ -32,14 +32,14 @@
     {
       "name": "المجموعات",
       "short_name": "المجموعات",
-      "description": "عرض المجموعات",
+      "description": "افتح المجموعات",
       "url": "./index.html#groups",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "مصروف جديد",
       "short_name": "مصروف جديد",
-      "description": "إضافة مصروف جديد",
+      "description": "سجّل مصروف بسرعة",
       "url": "./index.html#add",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }

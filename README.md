@@ -45,8 +45,8 @@ window.SUPABASE_CONFIG = {
 أي ملف** — الحماية كلها على مستوى RLS، ومفتاح `anon` عام بالتصميم.
 
 **3) إشعارات Push (اختياري):** في Supabase Dashboard → Edge Functions → Environment Variables، أضف:
-- `VAPID_PUBLIC_KEY` = `BHgbrA4mKkxoCW_US7RtsTGQ_ZAXPGL8pbG0TJ1-Jm2jM5e09LZiaB6_Pmt93rnsTAzs48jQ8LjSCmUa2FnexKE` (نفس اللي في `sw.js`)
-- `VAPID_PRIVATE_KEY` = `GitEEIscI7IML1z8zHjtdNBmtfi_Ih5lYXkv8O79oDo` (من `npx web-push generate-vapid-keys`)
+- `VAPID_PUBLIC_KEY` = `<المفتاح العام من web-push>` (نفس اللي في `sw.js`)
+- `VAPID_PRIVATE_KEY` = `<المفتاح السري، حطه بس هون ولا تكتبه بأي ملف>` (من `npx web-push generate-vapid-keys`)
 - `VAPID_SUBJECT` = `mailto:your-email@domain.com`
 
 ثم انشر الـ Edge Functions:
@@ -107,7 +107,7 @@ bcrypt، و`join_room` بتردّ بمồn واحد لكل من «الغرفة �
 | `js/app.js` | التوجيه، الواجهة الأساسية، الـ modals |
 | `js/cloud.js` | طبقة Supabase: RPCs، الأدوار، الدعوات |
 | `js/cloud-ui.js` | واجهات الشِلال والمحادثة |
-| `js/store.js` | IndexedDB + المزامنة المحلية |
+| `js/onboarding.js` | الشرح أول مرة |
 | `sw.js` | العمل أوفلاين |
 | `supabase/migrations/` | مصدر الحقيقة الوحيد للـ schema |
 | `tests/smoke.test.mjs` | اختبارات الانحدار |
