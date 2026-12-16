@@ -379,7 +379,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   .bottom-nav { background: var(--bg-card); }
 }
 .bottom-nav-inner {
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   max-width: 560px; margin: 0 auto; height: var(--nav-height);
 }
 .bottom-nav-item {

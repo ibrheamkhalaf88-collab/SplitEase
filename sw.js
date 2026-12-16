@@ -5,7 +5,10 @@
    (IndexedDB), so we precache the whole shell.
    Push notifications via Web Push API (VAPID).
    ============================================================ */
-const CACHE_NAME = 'splitease-v12';
+const CACHE_NAME = 'splitease-v13';
+/* Google Fonts files, kept so the app looks the same with no network. */
+const FONT_CACHE = 'fonts-splitease-v1';
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 /* VAPID public key — base64url encoded, no padding.
    Generate with: npx web-push generate-vapid-keys
@@ -138,6 +141,25 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  /* Fonts: cache first, so the Arabic font still shows offline. */
+  if (FONT_HOSTS.includes(url.hostname)) {
+    event.respondWith(
+      caches.open(FONT_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const response = await fetch(request);
+          if (response && (response.ok || response.type === 'opaque')) cache.put(request, response.clone());
+          return response;
+        } catch (e) {
+          return Response.error();
+        }
+      }),
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;      // CDN / Supabase pass through
   if (NETWORK_ONLY.some((re) => re.test(url.pathname))) return;
 
